@@ -1,0 +1,53 @@
+name: Adversarial Evals & Security Gates
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  evals-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEMO_MODE: "true"
+      AUTO_SEED: "true"
+      JWT_SECRET: "ci-ephemeral-secret-key-for-automated-evaluation-runs-only"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Run pytest unit & integration suite
+        env:
+          PYTHONPATH: backend
+        run: pytest backend/tests -v
+
+      - name: Run 50 adversarial evaluations (strict CI gate)
+        env:
+          PYTHONPATH: backend
+        run: python evals/run_evals.py --strict --output evals/report.json
+
+      - name: Upload evaluation report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adversarial-eval-report
+          path: evals/report.json
+          if-no-files-found: warn
